@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { CSSProperties, ReactNode } from 'react'
+import type { CSSProperties, DragEvent, ReactNode } from 'react'
 import { Link, Route, Routes, useNavigate, useParams } from 'react-router-dom'
 import { Activity, ArrowLeft, Check, Copy, Disc3, FileAudio, Folder, FolderPlus, Headphones, Link2, LoaderCircle, LogOut, Music2, Pause, Play, Plus, Repeat2, Share2, Trash2, UploadCloud, Volume2, VolumeX, Waves, Pencil, LockKeyhole, Globe2 } from 'lucide-react'
 import { isConfigured, supabase, type Project, type Track } from './supabase'
@@ -26,7 +26,7 @@ function AuthPanel() {
       if (mode === 'signup') {
         const { data, error } = await supabase.auth.signUp({ email: email.trim(), password })
         if (error) throw error
-        setMessage(data.session ? '帳號建立成功，正在開啟 Library…' : '註冊成功！請先到 Email 收取驗證信，完成驗證後再登入。')
+        setMessage(data.session ? '帳號建立成功，正在開啟 Library…' : '帳號已建立。如果 Supabase 仍要求驗證，請先檢查 Email Confirmation 設定。')
       } else {
         const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password })
         if (error) throw error
@@ -56,11 +56,27 @@ function Library() {
   const [renameValue, setRenameValue] = useState('')
   const [files, setFiles] = useState<File[]>([])
   const [busy, setBusy] = useState(false)
+  const [isDragging, setIsDragging] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const inputRef = useRef<HTMLInputElement>(null)
   const userIdRef = useRef('')
   const selectedProject = projects.find(p=>p.id===selected)
+  const addFiles = (incoming: File[]) => {
+    const wavs = incoming.filter(file => /\.wav$/i.test(file.name) || file.type === 'audio/wav' || file.type === 'audio/x-wav')
+    const rejected = incoming.length - wavs.length
+    setFiles(current => {
+      const merged = [...current, ...wavs]
+      const seen = new Set<string>()
+      return merged.filter(file => { const key = `${file.name}:${file.size}:${file.lastModified}`; if (seen.has(key)) return false; seen.add(key); return true })
+    })
+    if (rejected) setError(`已略過 ${rejected} 個非 WAV 檔案；目前只接受 WAV。`)
+    else setError('')
+  }
+  const onDropFiles = (event: DragEvent<HTMLDivElement>) => {
+    event.preventDefault(); setIsDragging(false)
+    if (event.dataTransfer.files?.length) addFiles(Array.from(event.dataTransfer.files))
+  }
 
   const load = useCallback(async (uid: string) => {
     if (!supabase) return
@@ -175,9 +191,12 @@ function Library() {
             {selectedProject.is_shared&&<div className="share-link-row"><code>{shareUrl}</code><button className="button primary" onClick={()=>copy(shareUrl)}><Copy size={14}/> 複製連結</button></div>}
           </div>
           <div className="tracks-head"><div><h3>音軌 <span>{currentTracks.length}</span></h3><p>PCM WAV · 原始檔案保留</p></div><button className="button secondary" onClick={()=>inputRef.current?.click()}><Plus size={16}/> 加入音檔</button></div>
-          <input ref={inputRef} type="file" accept=".wav,audio/wav" multiple hidden onChange={e=>setFiles(Array.from(e.target.files||[]))}/>
+          <input ref={inputRef} type="file" accept=".wav,audio/wav" multiple hidden onChange={e=>{addFiles(Array.from(e.target.files||[]));e.currentTarget.value=''}}/>
+          <div className={`dropzone ${isDragging?'dragging':''}`} onDragEnter={e=>{e.preventDefault();setIsDragging(true)}} onDragOver={e=>{e.preventDefault();e.dataTransfer.dropEffect='copy';setIsDragging(true)}} onDragLeave={e=>{e.preventDefault();if(!e.currentTarget.contains(e.relatedTarget as Node))setIsDragging(false)}} onDrop={onDropFiles} onClick={()=>inputRef.current?.click()} role="button" tabIndex={0} onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();inputRef.current?.click()}}}>
+            <span className="dropzone-icon"><UploadCloud size={22}/></span><strong>{isDragging?'放開滑鼠即可加入 WAV':'將 WAV 音檔拖曳到這裡'}</strong><span>也可以點擊選取檔案 · 支援一次加入多個檔案 · 單檔上限 100 MiB</span>
+          </div>
           {files.length>0&&<div className="upload-queue"><div><strong>準備上傳 {files.length} 個檔案</strong><span>{files.map(f=>f.name).join('、')}</span></div><button className="button primary" disabled={busy} onClick={uploadFiles}>{busy?<LoaderCircle className="spin" size={15}/>:<UploadCloud size={15}/>} 開始上傳</button><button className="text-action" onClick={()=>{setFiles([]);if(inputRef.current)inputRef.current.value=''}}>取消</button></div>}
-          {currentTracks.length?<div className="track-list">{currentTracks.map((t,i)=><div className="track-row" key={t.id}><div className="track-number">{String(i+1).padStart(2,'0')}</div><div className="track-icon"><Music2 size={17}/></div><div className="track-info">{renaming===t.id?<input className="text-input inline-rename" value={renameValue} onChange={e=>setRenameValue(e.target.value)} onKeyDown={e=>e.key==='Enter'&&renameTrack(t)}/>:<strong>{t.title}</strong>}<span>{formatTime(t.duration_seconds)} · {formatBytes(t.file_size_bytes)}</span></div>{renaming===t.id?<button className="icon-button" onClick={()=>renameTrack(t)}><Check size={16}/></button>:<><Link to={`/track/${t.id}`} className="icon-button" title="播放"><Play size={16}/></Link><button className="icon-button" title="重新命名" onClick={()=>{setRenaming(t.id);setRenameValue(t.title)}}><Pencil size={15}/></button><button className="icon-button danger-button" title="刪除音軌" onClick={()=>deleteTrack(t)}><Trash2 size={15}/></button></>}</div>)}</div>:<div className="empty-tracks"><FileAudio size={26}/><strong>這個 Project 還沒有音檔</strong><span>一次選取多個 WAV，就能批次加入。</span><button className="button secondary" onClick={()=>inputRef.current?.click()}><UploadCloud size={15}/> 選取 WAV 檔案</button></div>}
+          {currentTracks.length?<div className="track-list">{currentTracks.map((t,i)=><div className="track-row" key={t.id}><div className="track-number">{String(i+1).padStart(2,'0')}</div><div className="track-icon"><Music2 size={17}/></div><div className="track-info">{renaming===t.id?<input className="text-input inline-rename" value={renameValue} onChange={e=>setRenameValue(e.target.value)} onKeyDown={e=>e.key==='Enter'&&renameTrack(t)}/>:<strong>{t.title}</strong>}<span>{formatTime(t.duration_seconds)} · {formatBytes(t.file_size_bytes)}</span></div>{renaming===t.id?<button className="icon-button" onClick={()=>renameTrack(t)}><Check size={16}/></button>:<><Link to={`/track/${t.id}`} className="icon-button" title="播放"><Play size={16}/></Link><button className="icon-button" title="重新命名" onClick={()=>{setRenaming(t.id);setRenameValue(t.title)}}><Pencil size={15}/></button><button className="icon-button danger-button" title="刪除音軌" onClick={()=>deleteTrack(t)}><Trash2 size={15}/></button></>}</div>)}</div>:<div className="empty-tracks"><FileAudio size={26}/><strong>這個 Project 還沒有音檔</strong><span>拖曳 WAV 到上方區域，或選取多個檔案批次加入。</span><button className="button secondary" onClick={()=>inputRef.current?.click()}><UploadCloud size={15}/> 選取 WAV 檔案</button></div>}
         </>}
       </section>
     </div>

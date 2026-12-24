@@ -1,51 +1,61 @@
-# Looproom — 無損循環音頻分享網站
+# Looproom v2.1 — Private Library + Drag & Drop + Custom Domain
 
-這是一個可部署的 MVP 網站原始碼。功能：
-- 任何訪客都可以上傳 WAV，建立獨立分享連結。
-- 任何持有連結的人不需登入即可播放。
-- 原始 WAV 檔案直接存放在 Supabase Storage，不轉成 MP3、不重新壓縮。
-- 使用 Web Audio API 的 AudioBufferSourceNode 原生 loop，播放到 buffer 結尾後直接回到起點，不靠 setTimeout 或播放結束事件重新啟動。
-- 支援播放、暫停、拖曳進度、音量、循環開關、複製分享連結。
-- 支援標準 PCM WAV（16/24/32-bit integer、32-bit float）；目前不接受 MP3/AAC/FLAC 上傳，避免瀏覽器解碼支援不一致及有損轉碼。
+## 本版更新
+- 私人 Library：只有登入的擁有者能管理 Project 和音軌。
+- Project 私人預設；可個別開啟分享，訪客持分享連結即可聆聽。
+- WAV 拖放上傳區：可直接拖入多個 WAV，也可點擊選取；會合併檔案佇列並避免重複加入。
+- 保留原始 PCM WAV，不轉碼；單檔上限 100 MiB。
+- Supabase Auth 使用 Email / 密碼登入。若要取消註冊後的 Email 驗證，請依下方 Supabase 設定操作。
+- 支援綁定自訂網域，例如 `looproom.com`（網域需先由你註冊/持有，並在 Cloudflare Worker 綁定）。
 
-## 1. 建立 Supabase 專案
-1. 到 https://supabase.com 建立免費專案。
-2. 開啟 SQL Editor，貼上並執行 `supabase.sql`。
-3. 到 Project Settings → API，複製 Project URL 和 anon/public key。
+## A. Supabase：取消 Email 驗證
+1. 登入 Supabase Dashboard，選擇目前 Looproom 使用的專案。
+2. 進入 **Authentication → Sign In / Providers → Email**（部分 Dashboard 版本顯示為 Authentication → Providers → Email）。
+3. 將 **Confirm email / Email confirmations** 關閉並儲存。
+4. 保持 Email provider 啟用。關閉 Confirm email 代表註冊後不必點驗證信即可登入；它不等於關閉密碼登入。
+5. 回到 Looproom 首頁，選「還沒有帳號？建立帳號」，用你的 Email 和密碼註冊。確認可直接進入 Library。
+6. 如果這個 Library 只打算由你一人管理，完成自己的帳號註冊後，可在 **Authentication → Settings / User Signups** 關閉 **Allow new users to sign up**。這會阻止其他人再註冊；不要在建立自己的帳號前關閉。
 
-## 2. 本機設定及啟動
-需要 Node.js 20 或更新版本。
+> 若你之前已建立帳號，不需要重新註冊；關閉 Confirm email 後直接登入即可。這個設定不會自動驗證或改動已存在的帳號。
 
+## B. Cloudflare：把網站改成 looproom.com
+先確認你已註冊並擁有 `looproom.com`。如果尚未購買，需先在 Cloudflare Registrar 或其他網域註冊商查詢可用性並註冊；程式碼不能代替購買網域。
+
+1. 登入 Cloudflare Dashboard，選擇目前部署 Looproom 的帳號。
+2. 開啟 **Workers & Pages → Workers → loop**（Worker 名稱以你目前部署的 `loop` 為準）。
+3. 進入 **Settings → Domains & Routes**，選 **Add → Custom Domain**。
+4. 輸入 `looproom.com`，依畫面指示完成 DNS 設定。Cloudflare 會為該 Worker 建立所需 DNS 記錄及 TLS 憑證。若網域在其他註冊商，先依 Cloudflare 指示將網域 DNS/Nameservers 設定到 Cloudflare；以 Dashboard 顯示的指示為準。
+5. 建議也新增 `www.looproom.com` 作為 Custom Domain，並設定轉址至 `https://looproom.com`（可用 Cloudflare Redirect Rule）。
+6. 完成後用 `https://looproom.com` 測試首頁、登入、上傳及分享連結。分享連結會自動使用當前網域產生。
+
+### 更新 Supabase Auth 網址白名單
+完成網域綁定後，到 Supabase → **Authentication → URL Configuration**：
+- **Site URL** 設為 `https://looproom.com`
+- **Redirect URLs** 加入 `https://looproom.com/**` 和 `https://www.looproom.com/**`（若未使用 www 可只加主網域）
+- 保留目前舊的 `https://loop.mikepekkle.workers.dev/**` 一段時間，確認新網域正常後再視需要移除。
+
+## C. 更新 Cloudflare 部署原始碼
+1. 解壓縮本 ZIP。
+2. 將 `lossless-loop-share` 內檔案覆蓋到目前 GitHub repository 對應位置。
+3. 保留現有 Cloudflare 環境變數 `VITE_SUPABASE_URL` 和 `VITE_SUPABASE_ANON_KEY`，不要把 Secret 或 `service_role` key 放進前端或 GitHub。
+4. Cloudflare 自動重新部署成功後，先用原網址測試，再綁定新網域。
+5. 本版只改前端上傳操作、說明文件和 favicon，不要求重建 Supabase 專案，也不需要重新執行會變更資料庫的 SQL migration。
+
+## WAV 格式與上傳
+- 只接受 PCM WAV（16 / 24 / 32-bit integer、32-bit float），單檔最多 100 MiB。
+- 可拖曳多個 WAV 到 Project 的虛線上傳區，也可點擊區域選取多個檔案。
+- 加入佇列後按「開始上傳」。
+- 不會轉碼成 MP3；保留原始 WAV。
+
+## 本機測試
+需要 Node.js 20+：
 ```bash
 npm install
-```
-
-複製 `.env.example` 為 `.env`，填入：
-```env
-VITE_SUPABASE_URL=https://YOUR_PROJECT.supabase.co
-VITE_SUPABASE_ANON_KEY=YOUR_SUPABASE_ANON_KEY
-```
-
-再執行：
-```bash
+npm run build
 npm run dev
 ```
 
-## 3. 部署到 Vercel
-1. 將此資料夾上傳到 GitHub repository。
-2. 在 https://vercel.com 新增專案並匯入 repository。
-3. Framework 選 Vite（通常會自動偵測）。
-4. Build command：`npm run build`；Output directory：`dist`。
-5. 在 Vercel Project Settings → Environment Variables 加入：
-   - `VITE_SUPABASE_URL`
-   - `VITE_SUPABASE_ANON_KEY`
-6. Deploy。之後可使用 Vercel 網址分享音頻連結。
-
-## 4. 重要限制與正式上線前建議
-- 目前單檔上限 100 MiB，並在 Supabase bucket 層設定限制；實際額度取決於你的 Supabase 方案。
-- 此版本採公開匿名上傳政策：任何人都可以上傳及建立分享資料。公開檔案也可能被轉發或直接下載，並非私密儲存。
-- 公開匿名上傳容易遭濫用。正式公開給大量使用者前，建議加上 CAPTCHA、IP/使用者速率限制、濫用檢舉、每日上傳額度，以及伺服器端檔案格式驗證。
-- 瀏覽器和作業系統可能進行取樣率轉換；網站保留原始 WAV，但無法保證每台裝置 DAC bit-perfect。
-- 真正「無間隙」播放與「聽感無縫」不同。Web Audio loop 避免程式重啟造成的間隙；若原始 WAV 的首尾波形不連續，仍可能聽見 click 或音色跳變。
-- 手機瀏覽器通常要求使用者先點擊播放，才能啟動音訊。
-- WAV 是未壓縮 PCM，音質無損但檔案比 FLAC 大。此 MVP 優先保證跨瀏覽器可解碼與循環播放一致性。
+## 注意
+- 自訂網域必須由你註冊/持有；`looproom.com` 是否可註冊及價格需以註冊商即時查詢為準。
+- 關閉 Email confirmation 會降低註冊時的 Email 所有權驗證。若 Library 只供自己使用，建議建立自己的帳號後關閉新使用者註冊。
+- 拖放上傳仍受 Supabase Storage 配額、單檔限制及 RLS 權限影響。
