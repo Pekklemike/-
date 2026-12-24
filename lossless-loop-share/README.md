@@ -59,3 +59,7 @@ npm run dev
 - 自訂網域必須由你註冊/持有；`looproom.com` 是否可註冊及價格需以註冊商即時查詢為準。
 - 關閉 Email confirmation 會降低註冊時的 Email 所有權驗證。若 Library 只供自己使用，建議建立自己的帳號後關閉新使用者註冊。
 - 拖放上傳仍受 Supabase Storage 配額、單檔限制及 RLS 權限影響。
+
+## v2.2 navigation update
+
+When a visitor opens a track from a shared Project page, the player now shows **返回分享頁** and returns to that exact Project. The track URL carries a validated `from=/project/<share-token>` return path. Tracks opened from the private Library continue to show **我的 Library**.
